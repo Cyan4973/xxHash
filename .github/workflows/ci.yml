@@ -67,6 +67,10 @@ jobs:
 
     - name: make test-api-compat
       run: |
+        # A single-branch fork may not have copied the release tags.
+        if [ -z "$(git tag -l 'v[0-9]*')" ]; then
+          git fetch --no-tags https://github.com/Cyan4973/xxHash.git 'refs/tags/v*:refs/tags/v*'
+        fi
         test -n "$(git tag -l 'v[0-9]*')"  # fail rather than skip without tags
         make test-api-compat
 

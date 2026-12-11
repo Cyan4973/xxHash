@@ -1711,7 +1711,7 @@ XSUM_API int XSUM_main(int argc, const char* argv[])
                 do {
                     if (*argument == ',') argument++;
                     selectBenchIDs = XSUM_readU32FromChar(&argument); /* select one specific test */
-                    if ((int)selectBenchIDs < g_nbTestFunctions) {
+                    if (selectBenchIDs < (XSUM_U32)g_nbTestFunctions) {
                         g_testIDs[selectBenchIDs] = 1;
                     } else {
                         selectBenchIDs = kBenchAll;

@@ -265,6 +265,8 @@ check: xxhsum test_sanity   ## basic tests for xxhsum CLI, set RUN_ENV for emula
 	$(RUN_ENV) ./xxhsum$(EXT) --benchmark-all -i0
 	# bench multiple variants
 	$(RUN_ENV) ./xxhsum$(EXT) -b1,2,3 -i0
+	# bench ID too large for a signed int
+	$(RUN_ENV) ./xxhsum$(EXT) -b3000000000 -i0
 	# file bench
 	$(RUN_ENV) ./xxhsum$(EXT) -bi0 xxhash.c
 	# 32-bit

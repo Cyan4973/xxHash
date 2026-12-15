@@ -58,6 +58,7 @@ endif()
 
 option(BUILD_SHARED_LIBS "Build shared library" ON)
 option(XXHASH_BUILD_XXHSUM "Build the xxhsum binary" ON)
+option(XXH_MSVC_DISPATCH "Select SSE2 or AVX2 at runtime for XXH3 on MSVC x86 and x64" OFF)
 
 # If XXHASH is being bundled in another project, we don't want to
 # install anything.  However, we want to let people override this, so
@@ -84,7 +85,17 @@ set(PLATFORM ${CMAKE_SYSTEM_PROCESSOR})
 message(STATUS "Architecture: ${PLATFORM}")
 
 # libxxhash
-if(DISPATCH AND DEFINED PLATFORM)
+if(XXH_MSVC_DISPATCH)
+  if(DISPATCH OR NOT CMAKE_C_COMPILER_ID STREQUAL "MSVC" OR NOT MSVC_C_ARCHITECTURE_ID MATCHES "^(X86|x64)$")
+    message(FATAL_ERROR "XXH_MSVC_DISPATCH requires MSVC x86 or x64 with DISPATCH disabled")
+  endif()
+  # Compile AVX2 separately to prevent inlining into the baseline implementation.
+  add_library(xxhash_avx2 OBJECT "${XXHASH_DIR}/xxhash.c")
+  target_compile_options(xxhash_avx2 PRIVATE /arch:AVX2 /GL- /Gy /Gw)
+  target_compile_definitions(xxhash_avx2 PRIVATE XXH_NAMESPACE=XXH_AVX2_ XXH_PREFETCH_DIST=1536)
+  add_library(xxhash "${XXHASH_DIR}/xxhash.c" $<TARGET_OBJECTS:xxhash_avx2>)
+  target_compile_definitions(xxhash PRIVATE XXH_MSVC_DISPATCH)
+elseif(DISPATCH AND DEFINED PLATFORM)
   # Only support DISPATCH option on x86_64.
   if(("${PLATFORM}" STREQUAL "x86_64") OR ("${PLATFORM}" STREQUAL "AMD64"))
     set(XXHSUM_DISPATCH ON)

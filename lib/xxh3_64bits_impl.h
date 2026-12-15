@@ -278,6 +278,10 @@ XXH3_hashLong_64b_default(const void* XXH_RESTRICT input, size_t len,
                           XXH64_hash_t seed64, const xxh_u8* XXH_RESTRICT secret, size_t secretLen)
 {
     (void)seed64; (void)secret; (void)secretLen;
+#if defined(XXH_MSVC_DISPATCH)
+    if (__check_isa_support(__IA_SUPPORT_VECTOR256, 0))
+        return XXH_AVX2_XXH3_64bits(input, len);
+#endif
     return XXH3_hashLong_64b_internal(input, len, XXH3_kSecret, sizeof(XXH3_kSecret), XXH3_accumulate, XXH3_scrambleAcc);
 }
 

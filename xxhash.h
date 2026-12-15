@@ -2677,6 +2677,26 @@ XXH_PUBLIC_API XXH64_hash_t XXH64 (XXH_NOESCAPE const void* input, size_t len, X
 #  include <intrin.h>
 #endif
 
+#if defined(XXH_MSVC_DISPATCH)
+#  if defined(_MSC_VER)
+#    include <isa_availability.h>
+#  endif
+#  if !defined(_MSC_VER) || !defined(__IA_SUPPORT_VECTOR256) || defined(__AVX__) \
+   || defined(_M_ARM64EC) || !(defined(_M_IX86) || defined(_M_X64))
+#    error "XXH_MSVC_DISPATCH requires an MSVC x86 or x64 baseline build with __check_isa_support"
+#  endif
+#  if defined(__cplusplus)
+extern "C" {
+#  endif
+XXH64_hash_t XXH_AVX2_XXH3_64bits(const void* input, size_t len);
+#  ifndef XXH_NO_STREAM
+XXH_errorcode XXH_AVX2_XXH3_64bits_update(XXH3_state_t* state, const void* input, size_t len);
+#  endif
+#  if defined(__cplusplus)
+}
+#  endif
+#endif
+
 #if defined(__thumb__) && !defined(__thumb2__) && defined(__ARM_ARCH_ISA_ARM)
 #   warning "XXH3 is highly inefficient without ARM or Thumb-2."
 #endif
@@ -4396,6 +4416,10 @@ XXH3_hashLong_64b_default(const void* XXH_RESTRICT input, size_t len,
                           XXH64_hash_t seed64, const xxh_u8* XXH_RESTRICT secret, size_t secretLen)
 {
     (void)seed64; (void)secret; (void)secretLen;
+#if defined(XXH_MSVC_DISPATCH)
+    if (__check_isa_support(__IA_SUPPORT_VECTOR256, 0))
+        return XXH_AVX2_XXH3_64bits(input, len);
+#endif
     return XXH3_hashLong_64b_internal(input, len, XXH3_kSecret, sizeof(XXH3_kSecret), XXH3_accumulate, XXH3_scrambleAcc);
 }
 
@@ -5107,6 +5131,10 @@ XXH3_update(XXH3_state_t* XXH_RESTRICT const state,
 XXH_NO_INLINE XXH_errorcode
 XXH3_update_regular(XXH_NOESCAPE XXH3_state_t* state, XXH_NOESCAPE const void* input, size_t len)
 {
+#if defined(XXH_MSVC_DISPATCH)
+    if (len > XXH3_INTERNALBUFFER_SIZE && __check_isa_support(__IA_SUPPORT_VECTOR256, 0))
+        return XXH_AVX2_XXH3_64bits_update(state, input, len);
+#endif
     return XXH3_update(state, (const xxh_u8*)input, len,
                        XXH3_accumulate, XXH3_scrambleAcc);
 }

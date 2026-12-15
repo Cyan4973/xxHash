@@ -133,8 +133,9 @@ XXH_vmlal_high_u32(uint64x2_t acc, uint32x4_t lhs, uint32x4_t rhs)
  * Therefore, to make the most out of the pipeline, it is beneficial to run 6 NEON lanes
  * and 2 scalar lanes, which is chosen by default.
  *
- * This does not apply to Apple processors or 32-bit processors, which run better with
- * full NEON. These will default to 8. Additionally, size-optimized builds run 8 lanes.
+ * Apple processors and 32-bit processors run better with full NEON.
+ * These and size-optimized builds default to 8 lanes. MSVC on ARM64 also uses
+ * 8 lanes to keep the accumulators in vector registers across stripes.
  *
  * This change benefits CPUs with large micro-op buffers without negatively affecting
  * most other CPUs:
@@ -154,7 +155,10 @@ XXH_vmlal_high_u32(uint64x2_t acc, uint32x4_t lhs, uint32x4_t rhs)
  * @see XXH3_accumulate_512_neon()
  */
 # ifndef XXH3_NEON_LANES
-#  if (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64) || defined(_M_ARM64EC)) \
+#  if defined(_MSC_VER) && defined(_M_ARM64) && !defined(__clang__) && XXH_SIZE_OPT <= 0
+#   define XXH3_NEON_LANES 8
+#   define XXH3_NEON_MSVC 1
+#  elif (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64) || defined(_M_ARM64EC)) \
    && !defined(__APPLE__) && XXH_SIZE_OPT <= 0
 #   define XXH3_NEON_LANES 6
 #  else
@@ -162,6 +166,7 @@ XXH_vmlal_high_u32(uint64x2_t acc, uint32x4_t lhs, uint32x4_t rhs)
 #  endif
 # endif
 
+#if !defined(XXH3_NEON_MSVC)
 /* forward declarations for the scalar routines */
 XXH_FORCE_INLINE void
 XXH3_scalarRound(void* XXH_RESTRICT acc, void const* XXH_RESTRICT input,
@@ -322,6 +327,53 @@ XXH3_accumulate_512_neon( void* XXH_RESTRICT acc,
     }
 }
 XXH_FORCE_INLINE XXH3_ACCUMULATE_TEMPLATE(neon)
+#else
+/* Split four keyed lanes into low and high halves for UMLAL and UMLAL2.
+ * Separate unzips avoid materializing a pair of vectors on the stack in MSVC. */
+XXH_FORCE_INLINE void
+XXH3_accumulatePair_neon(uint64x2_t* first, uint64x2_t* second,
+                         const xxh_u8* input, const xxh_u8* secret)
+{
+    uint64x2_t const x = XXH_vld1q_u64(input);
+    uint64x2_t const y = XXH_vld1q_u64(input + 16);
+    uint32x4_t const kx = vreinterpretq_u32_u64(veorq_u64(x, XXH_vld1q_u64(secret)));
+    uint32x4_t const ky = vreinterpretq_u32_u64(veorq_u64(y, XXH_vld1q_u64(secret + 16)));
+    uint32x4_t const lo = vuzp1q_u32(kx, ky);
+    uint32x4_t const hi = vuzp2q_u32(kx, ky);
+    *first = vaddq_u64(*first, vmlal_u32(vextq_u64(x, x, 1), vget_low_u32(lo), vget_low_u32(hi)));
+    *second = vaddq_u64(*second, vmlal_high_u32(vextq_u64(y, y, 1), lo, hi));
+}
+
+/* Keep all eight lanes in vector registers until the block ends. */
+XXH_FORCE_INLINE void
+XXH3_accumulate_neon(xxh_u64* XXH_RESTRICT acc,
+                     const xxh_u8* XXH_RESTRICT input,
+                     const xxh_u8* XXH_RESTRICT secret, size_t nbStripes)
+{
+    uint64x2_t a = vld1q_u64(acc);
+    uint64x2_t b = vld1q_u64(acc + 2);
+    uint64x2_t c = vld1q_u64(acc + 4);
+    uint64x2_t d = vld1q_u64(acc + 6);
+    size_t n;
+    for (n = 0; n < nbStripes; ++n) {
+        XXH3_accumulatePair_neon(&a, &b, input, secret);
+        XXH3_accumulatePair_neon(&c, &d, input + 32, secret + 32);
+        input += XXH_STRIPE_LEN;
+        secret += XXH_SECRET_CONSUME_RATE;
+    }
+    vst1q_u64(acc, a);
+    vst1q_u64(acc + 2, b);
+    vst1q_u64(acc + 4, c);
+    vst1q_u64(acc + 6, d);
+}
+
+XXH_FORCE_INLINE void
+XXH3_accumulate_512_neon(void* XXH_RESTRICT acc,
+                         const void* XXH_RESTRICT input, const void* XXH_RESTRICT secret)
+{
+    XXH3_accumulate_neon((xxh_u64*)acc, (const xxh_u8*)input, (const xxh_u8*)secret, 1);
+}
+#endif
 
 XXH_FORCE_INLINE void
 XXH3_scrambleAcc_neon(void* XXH_RESTRICT acc, const void* XXH_RESTRICT secret)
@@ -340,10 +392,12 @@ XXH3_scrambleAcc_neon(void* XXH_RESTRICT acc, const void* XXH_RESTRICT secret)
         uint32x4_t const kPrimeHi = vreinterpretq_u32_u64(vdupq_n_u64((xxh_u64)XXH_PRIME32_1 << 32));
 #endif
 
+#if !defined(XXH3_NEON_MSVC)
         /* AArch64 uses both scalar and neon at the same time */
         for (i = XXH3_NEON_LANES; i < XXH_ACC_NB; i++) {
             XXH3_scalarScrambleRound(acc, secret, i);
         }
+#endif
         for (i=0; i < XXH3_NEON_LANES / 2; i++) {
             /* xacc[i] ^= (xacc[i] >> 47); */
             uint64x2_t acc_vec  = xacc[i];

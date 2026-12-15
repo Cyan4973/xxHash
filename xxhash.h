@@ -3280,7 +3280,10 @@ XXH_vmlal_high_u32(uint64x2_t acc, uint32x4_t lhs, uint32x4_t rhs)
 #endif
 
 # ifndef XXH3_NEON_LANES
-#  if (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64) || defined(_M_ARM64EC)) \
+#  if defined(_MSC_VER) && defined(_M_ARM64) && !defined(__clang__) && XXH_SIZE_OPT <= 0
+#   define XXH3_NEON_LANES 8
+#   define XXH3_NEON_MSVC 1
+#  elif (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64) || defined(_M_ARM64EC)) \
    && !defined(__APPLE__) && XXH_SIZE_OPT <= 0
 #   define XXH3_NEON_LANES 6
 #  else
@@ -3288,6 +3291,7 @@ XXH_vmlal_high_u32(uint64x2_t acc, uint32x4_t lhs, uint32x4_t rhs)
 #  endif
 # endif
 
+#if !defined(XXH3_NEON_MSVC)
 XXH_FORCE_INLINE void
 XXH3_scalarRound(void* XXH_RESTRICT acc, void const* XXH_RESTRICT input,
                  void const* XXH_RESTRICT secret, size_t lane);
@@ -3353,6 +3357,50 @@ XXH3_accumulate_512_neon( void* XXH_RESTRICT acc,
     }
 }
 XXH_FORCE_INLINE XXH3_ACCUMULATE_TEMPLATE(neon)
+#else
+XXH_FORCE_INLINE void
+XXH3_accumulatePair_neon(uint64x2_t* first, uint64x2_t* second,
+                         const xxh_u8* input, const xxh_u8* secret)
+{
+    uint64x2_t const x = XXH_vld1q_u64(input);
+    uint64x2_t const y = XXH_vld1q_u64(input + 16);
+    uint32x4_t const kx = vreinterpretq_u32_u64(veorq_u64(x, XXH_vld1q_u64(secret)));
+    uint32x4_t const ky = vreinterpretq_u32_u64(veorq_u64(y, XXH_vld1q_u64(secret + 16)));
+    uint32x4_t const lo = vuzp1q_u32(kx, ky);
+    uint32x4_t const hi = vuzp2q_u32(kx, ky);
+    *first = vaddq_u64(*first, vmlal_u32(vextq_u64(x, x, 1), vget_low_u32(lo), vget_low_u32(hi)));
+    *second = vaddq_u64(*second, vmlal_high_u32(vextq_u64(y, y, 1), lo, hi));
+}
+
+XXH_FORCE_INLINE void
+XXH3_accumulate_neon(xxh_u64* XXH_RESTRICT acc,
+                     const xxh_u8* XXH_RESTRICT input,
+                     const xxh_u8* XXH_RESTRICT secret, size_t nbStripes)
+{
+    uint64x2_t a = vld1q_u64(acc);
+    uint64x2_t b = vld1q_u64(acc + 2);
+    uint64x2_t c = vld1q_u64(acc + 4);
+    uint64x2_t d = vld1q_u64(acc + 6);
+    size_t n;
+    for (n = 0; n < nbStripes; ++n) {
+        XXH3_accumulatePair_neon(&a, &b, input, secret);
+        XXH3_accumulatePair_neon(&c, &d, input + 32, secret + 32);
+        input += XXH_STRIPE_LEN;
+        secret += XXH_SECRET_CONSUME_RATE;
+    }
+    vst1q_u64(acc, a);
+    vst1q_u64(acc + 2, b);
+    vst1q_u64(acc + 4, c);
+    vst1q_u64(acc + 6, d);
+}
+
+XXH_FORCE_INLINE void
+XXH3_accumulate_512_neon(void* XXH_RESTRICT acc,
+                         const void* XXH_RESTRICT input, const void* XXH_RESTRICT secret)
+{
+    XXH3_accumulate_neon((xxh_u64*)acc, (const xxh_u8*)input, (const xxh_u8*)secret, 1);
+}
+#endif
 
 XXH_FORCE_INLINE void
 XXH3_scrambleAcc_neon(void* XXH_RESTRICT acc, const void* XXH_RESTRICT secret)
@@ -3368,9 +3416,11 @@ XXH3_scrambleAcc_neon(void* XXH_RESTRICT acc, const void* XXH_RESTRICT secret)
         uint32x4_t const kPrimeHi = vreinterpretq_u32_u64(vdupq_n_u64((xxh_u64)XXH_PRIME32_1 << 32));
 #endif
 
+#if !defined(XXH3_NEON_MSVC)
         for (i = XXH3_NEON_LANES; i < XXH_ACC_NB; i++) {
             XXH3_scalarScrambleRound(acc, secret, i);
         }
+#endif
         for (i=0; i < XXH3_NEON_LANES / 2; i++) {
             uint64x2_t acc_vec  = xacc[i];
             uint64x2_t shifted  = vshrq_n_u64(acc_vec, 47);

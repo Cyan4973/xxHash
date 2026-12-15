@@ -368,6 +368,11 @@ XXH3_update(XXH3_state_t* XXH_RESTRICT const state,
 XXH_NO_INLINE XXH_errorcode
 XXH3_update_regular(XXH_NOESCAPE XXH3_state_t* state, XXH_NOESCAPE const void* input, size_t len)
 {
+#if defined(XXH_MSVC_DISPATCH)
+    /* A small update can stay in the baseline path even when it completes a stripe. */
+    if (len > XXH3_INTERNALBUFFER_SIZE && __check_isa_support(__IA_SUPPORT_VECTOR256, 0))
+        return XXH_AVX2_XXH3_64bits_update(state, input, len);
+#endif
     return XXH3_update(state, (const xxh_u8*)input, len,
                        XXH3_accumulate, XXH3_scrambleAcc);
 }

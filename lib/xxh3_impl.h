@@ -165,6 +165,29 @@
 #  include <intrin.h>
 #endif
 
+/* MSVC has no per-function /arch:AVX2. Link a second copy of xxhash.c built
+ * with /arch:AVX2 /GL- /DXXH_NAMESPACE=XXH_AVX2_ /DXXH_PREFETCH_DIST=1536.
+ * Only the baseline object defines XXH_MSVC_DISPATCH. */
+#if defined(XXH_MSVC_DISPATCH)
+#  if defined(_MSC_VER)
+#    include <isa_availability.h>
+#  endif
+#  if !defined(_MSC_VER) || !defined(__IA_SUPPORT_VECTOR256) || defined(__AVX__) \
+   || defined(_M_ARM64EC) || !(defined(_M_IX86) || defined(_M_X64))
+#    error "XXH_MSVC_DISPATCH requires an MSVC x86 or x64 baseline build with __check_isa_support"
+#  endif
+#  if defined(__cplusplus)
+extern "C" {
+#  endif
+XXH64_hash_t XXH_AVX2_XXH3_64bits(const void* input, size_t len);
+#  ifndef XXH_NO_STREAM
+XXH_errorcode XXH_AVX2_XXH3_64bits_update(XXH3_state_t* state, const void* input, size_t len);
+#  endif
+#  if defined(__cplusplus)
+}
+#  endif
+#endif
+
 /*
  * One goal of XXH3 is to make it fast on both 32-bit and 64-bit, while
  * remaining a true 64-bit/128-bit hash function.

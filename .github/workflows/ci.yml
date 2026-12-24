@@ -40,8 +40,7 @@
 # - [ ] Linux: Add native ARM64 runner.
 # - [ ] Linux: Add native PPC64LE runner.
 # - [ ] Linux: Add native S390X runner.
-# - [ ] Windows: Add clang for msys2.
-# - [ ] Windows: Add native or emulated ARM64 runner (note: currently unreliable)
+# - [ ] Windows: Add clang for msys2 on x64.
 
 
 # Name of the workflow is also displayed as a SVG badge
@@ -781,6 +780,11 @@ jobs:
   # - "windows-2022" uses Visual Studio 2022.
   #   https://github.com/actions/virtual-environments/blob/main/images/win/Windows2022-Readme.md#visual-studio-enterprise-2022
   #
+  # - "windows-11-arm" is a native ARM64 runner, which can run the ARM64 binaries.
+  #   Its version of Visual Studio changes over time: locate it with vswhere.
+  #   https://github.com/actions/runner-images/blob/main/images/windows/Windows11-VS2026-Arm64-Readme.md
+  #   ARM64 is also cross-compiled from x64, by "windows-2022" (build only).
+  #
   # - "windows-2019" uses Visual Studio 2019.
   #   https://github.com/actions/virtual-environments/blob/main/images/win/Windows2019-Readme.md#visual-studio-enterprise-2019
 
@@ -796,6 +800,9 @@ jobs:
           { os: windows-2022, vc: "VC++ 2022", clangcl: 'true', },
         ]
         arch: [ x64, Win32, ARM64 ]
+        include:
+          - system: { os: windows-11-arm, vc: "VC++ native", clangcl: 'true', }
+            arch: ARM64
     # make every PowerShell step start with `$ErrorActionPreference = 'Stop'`
     defaults:
       run:
@@ -817,22 +824,22 @@ jobs:
         cmake --install $BUILD_DIR --config Release --prefix $INSTALL_DIR
 
     - name: Test produced binary
-      # Run benchmark for testing only if target arch is x64 or Win32.
-      if: ${{ matrix.arch == 'x64' || matrix.arch == 'Win32' }}
+      # Run benchmark for testing only if the runner can execute the target arch.
+      if: ${{ matrix.arch != 'ARM64' || runner.arch == 'ARM64' }}
       run: |
         C:\install\bin\xxhsum.exe -bi1
 
     - name: Verify PathCch is loaded dynamically
-      if: ${{ matrix.arch == 'x64' }}
+      if: ${{ matrix.arch == 'x64' || runner.arch == 'ARM64' }}
       run: |
         $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
         $vsPath = & $vswhere -latest -property installationPath
-        $dumpbin = Get-ChildItem "$vsPath\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
+        $dumpbin = Get-ChildItem "$vsPath\VC\Tools\MSVC\*\bin\Host${{ matrix.arch }}\${{ matrix.arch }}\dumpbin.exe" | Select-Object -Last 1
         $imports = & $dumpbin.FullName /imports C:\install\bin\xxhsum.exe
         if ($imports -match "PathCch(Canonicalize|Combine)Ex") { throw "xxhsum.exe imports PathCch statically" }
 
     - name: Test Windows paths
-      if: ${{ matrix.arch == 'x64' }}
+      if: ${{ matrix.arch == 'x64' || runner.arch == 'ARM64' }}
       run: |
         $shareName = "xxhash-ci-$PID"
         $account = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
@@ -846,7 +853,7 @@ jobs:
         }
 
     - name: Test long Unicode path
-      if: ${{ matrix.arch == 'x64' }}
+      if: ${{ matrix.arch == 'x64' || runner.arch == 'ARM64' }}
       run: |
         $component = "long-unicode-path-" + ("x" * 90)
         $root = Join-Path $env:TMP "xxhash-unicode-$PID"
@@ -867,10 +874,11 @@ jobs:
         }
 
     - name: Test MSVC link-time optimization
-      if: ${{ matrix.arch == 'x64' }}
+      if: ${{ matrix.arch == 'x64' || runner.arch == 'ARM64' }}
       shell: cmd
       run: |
-        call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+        for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set "VS_PATH=%%i"
+        call "%VS_PATH%\VC\Auxiliary\Build\${{ matrix.arch == 'x64' && 'vcvars64.bat' || 'vcvarsarm64.bat' }}"
         cl /nologo /O2 /GL /W4 /WX /I. xxhash.c tests\msvc_ltcg_test.cpp /Fe:msvc_ltcg_test.exe /link /LTCG /WX
         msvc_ltcg_test.exe
 
@@ -910,8 +918,8 @@ jobs:
         cmake --install $BUILD_DIR --config Release --prefix "C:/install_cl"
 
     - name: Test (clang-cl)
-      # Run benchmark for testing only if target arch is x64 or Win32.
-      if: ${{ matrix.system.clangcl == 'true' && ( matrix.arch == 'x64' || matrix.arch == 'Win32' ) }}
+      # Run benchmark for testing only if the runner can execute the target arch.
+      if: ${{ matrix.system.clangcl == 'true' && ( matrix.arch != 'ARM64' || runner.arch == 'ARM64' ) }}
       run: |
         C:\install_cl\bin\xxhsum.exe -bi1
 
@@ -953,7 +961,7 @@ jobs:
         file -L ./xxhsum.exe | grep -q '386'
 
 
-  # Windows, mingw64
+  # Windows, { mingw64 (x64, gcc), clangarm64 (ARM64, clang) }
   #
   # - Shell for msys2 is sh (msys2).  defaults.run.shell is for this setting.
   # - MSYS2 no longer provides the mingw32 (i686) environment:
@@ -964,12 +972,13 @@ jobs:
 
   windows-msys2-general:
     name: Windows ${{ matrix.msystem }}
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false  # 'false' means Don't stop matrix workflows even if some matrix failed.
       matrix:
         include: [
-          { msystem: mingw64, toolchain: mingw-w64-x86_64-toolchain },
+          { msystem: mingw64,    os: windows-latest, pkg_prefix: mingw-w64-x86_64,        },
+          { msystem: clangarm64, os: windows-11-arm, pkg_prefix: mingw-w64-clang-aarch64, },
         ]
     defaults:
       run:
@@ -979,7 +988,7 @@ jobs:
       - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
         with:
           msystem: MSYS
-          install: mingw-w64-x86_64-make ${{ matrix.toolchain }}
+          install: ${{ matrix.pkg_prefix }}-make ${{ matrix.pkg_prefix }}-toolchain
           update: true
 
       - name: Update
@@ -996,6 +1005,19 @@ jobs:
           # Expected output is "./xxhsum.exe: PE32+ executable (console) x86-64, for MS Windows"
           file ./xxhsum.exe
           file ./xxhsum.exe | grep -q 'x86-64' || $(exit 1)
+
+      - name: clangarm64
+        if: ${{ matrix.msystem == 'clangarm64' }}
+        # This environment provides clang only, no g++.
+        # SONAME_FLAGS is emptied because lld doesn't support -soname for Windows targets.
+        run: |
+          export PATH=/clangarm64/bin:$PATH
+          mingw32-make clean test gcc-og-test MOREFLAGS=-Werror CXX=clang++ SONAME_FLAGS=
+          mingw32-make -C tests/bench CXX=clang++
+          # Expected output is "./xxhsum.exe: PE32+ executable for MS Windows 6.00 (console), ARM64"
+          # (older versions of file print "Aarch64")
+          file ./xxhsum.exe
+          file ./xxhsum.exe | grep -Eiq 'arm64|aarch64'
 
       - name: Test MinGW binary
         run: |

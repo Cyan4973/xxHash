@@ -1685,6 +1685,14 @@ static void XXH_free(void* p) { free(p); }
 #  define XXH_COMPILER_GUARD(var) ((void)0)
 #endif
 
+#ifndef XXH_SPLIT_MADD
+#  if defined(__clang__) && (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64))
+#    define XXH_SPLIT_MADD 1
+#  else
+#    define XXH_SPLIT_MADD 0
+#  endif
+#endif
+
 #define XXH_GCC_VERSION (__GNUC__ * 100 + __GNUC_MINOR__)
 
 #ifdef __has_builtin
@@ -1879,7 +1887,11 @@ XXH_PUBLIC_API unsigned XXH_versionNumber (void) { return XXH_VERSION_NUMBER; }
 
 static xxh_u32 XXH32_round(xxh_u32 acc, xxh_u32 input)
 {
-    acc += input * XXH_PRIME32_2;
+    input *= XXH_PRIME32_2;
+#if XXH_SPLIT_MADD
+    XXH_COMPILER_GUARD(input);
+#endif
+    acc += input;
     acc  = XXH_rotl32(acc, 13);
     acc *= XXH_PRIME32_1;
 #if XXH32_PREVENT_AUTOVEC
@@ -2319,7 +2331,11 @@ XXH_readLE64_align(const void* ptr, XXH_alignment align)
 
 static xxh_u64 XXH64_round(xxh_u64 acc, xxh_u64 input)
 {
-    acc += input * XXH_PRIME64_2;
+    input *= XXH_PRIME64_2;
+#if XXH_SPLIT_MADD
+    XXH_COMPILER_GUARD(input);
+#endif
+    acc += input;
     acc  = XXH_rotl64(acc, 31);
     acc *= XXH_PRIME64_1;
 #if (defined(__SSE2__)) && !defined(XXH_ENABLE_AUTOVECTORIZE)
@@ -3279,9 +3295,19 @@ XXH_vmlal_high_u32(uint64x2_t acc, uint32x4_t lhs, uint32x4_t rhs)
 }
 #endif
 
+#ifndef XXH3_NEON_DEFERRED_SWAP
+# if defined(__clang__) && (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)) \
+  && XXH_SIZE_OPT <= 0
+#  define XXH3_NEON_DEFERRED_SWAP 1
+# else
+#  define XXH3_NEON_DEFERRED_SWAP 0
+# endif
+#endif
+
 # ifndef XXH3_NEON_LANES
 #  if (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64) || defined(_M_ARM64EC)) \
-   && !defined(__APPLE__) && XXH_SIZE_OPT <= 0
+   && !defined(__APPLE__) && XXH_SIZE_OPT <= 0 \
+   && !XXH3_NEON_DEFERRED_SWAP
 #   define XXH3_NEON_LANES 6
 #  else
 #   define XXH3_NEON_LANES XXH_ACC_NB
@@ -3352,7 +3378,62 @@ XXH3_accumulate_512_neon( void* XXH_RESTRICT acc,
         }
     }
 }
+
+#if XXH3_NEON_DEFERRED_SWAP
+
+XXH_FORCE_INLINE void
+XXH3_accumulateHalfStripe_neon(uint64x2_t* XXH_RESTRICT prod,
+                               uint64x2_t* XXH_RESTRICT data,
+                               const xxh_u8* XXH_RESTRICT input,
+                               const xxh_u8* XXH_RESTRICT secret)
+{
+    uint64x2_t const data_vec_1 = XXH_vld1q_u64(input);
+    uint64x2_t const data_vec_2 = XXH_vld1q_u64(input + 16);
+    uint64x2_t const data_key_1 = veorq_u64(data_vec_1, XXH_vld1q_u64(secret));
+    uint64x2_t const data_key_2 = veorq_u64(data_vec_2, XXH_vld1q_u64(secret + 16));
+    uint32x4x2_t const unzipped = vuzpq_u32(
+        vreinterpretq_u32_u64(data_key_1),
+        vreinterpretq_u32_u64(data_key_2)
+    );
+    prod[0] = XXH_vmlal_low_u32(prod[0], unzipped.val[0], unzipped.val[1]);
+    prod[1] = XXH_vmlal_high_u32(prod[1], unzipped.val[0], unzipped.val[1]);
+    data[0] = vaddq_u64(data[0], data_vec_1);
+    data[1] = vaddq_u64(data[1], data_vec_2);
+}
+
+XXH_FORCE_INLINE void
+XXH3_accumulate_neon(xxh_u64* XXH_RESTRICT acc,
+                     const xxh_u8* XXH_RESTRICT input,
+                     const xxh_u8* XXH_RESTRICT secret,
+                     size_t nbStripes)
+{
+    xxh_aliasing_uint64x2_t* const xacc = (xxh_aliasing_uint64x2_t*)(void*)acc;
+    uint64x2_t prod[XXH_ACC_NB / 2];
+    uint64x2_t data[XXH_ACC_NB / 2];
+    size_t i, n;
+
+    XXH_ASSERT((((size_t)acc) & 15) == 0);
+    for (i = 0; i < XXH_ACC_NB / 2; i++) {
+        prod[i] = xacc[i];
+        data[i] = vdupq_n_u64(0);
+    }
+    for (n = 0; n < nbStripes; n++) {
+        const xxh_u8* const in = input + n*XXH_STRIPE_LEN;
+        const xxh_u8* const key = secret + n*XXH_SECRET_CONSUME_RATE;
+        XXH_PREFETCH(in + XXH_PREFETCH_DIST);
+        XXH3_accumulateHalfStripe_neon(prod,     data,     in,      key);
+        XXH3_accumulateHalfStripe_neon(prod + 2, data + 2, in + 32, key + 32);
+    }
+    for (i = 0; i < XXH_ACC_NB / 2; i++) {
+        xacc[i] = vaddq_u64(prod[i], vextq_u64(data[i], data[i], 1));
+    }
+}
+
+#else
+
 XXH_FORCE_INLINE XXH3_ACCUMULATE_TEMPLATE(neon)
+
+#endif
 
 XXH_FORCE_INLINE void
 XXH3_scrambleAcc_neon(void* XXH_RESTRICT acc, const void* XXH_RESTRICT secret)
@@ -4064,6 +4145,10 @@ XXH3_initCustomSecret_scalar(void* XXH_RESTRICT customSecret, xxh_u64 seed64)
         for (i=0; i < nbRounds; i++) {
             xxh_u64 lo = XXH_readLE64(kSecretPtr + 16*i)     + seed64;
             xxh_u64 hi = XXH_readLE64(kSecretPtr + 16*i + 8) - seed64;
+#if defined(__clang__) && defined(__aarch64__)
+            XXH_COMPILER_GUARD(lo);
+            XXH_COMPILER_GUARD(hi);
+#endif
             XXH_writeLE64((xxh_u8*)customSecret + 16*i,     lo);
             XXH_writeLE64((xxh_u8*)customSecret + 16*i + 8, hi);
     }   }

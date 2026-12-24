@@ -218,6 +218,21 @@ XXH3_initCustomSecret_scalar(void* XXH_RESTRICT customSecret, xxh_u64 seed64)
              */
             xxh_u64 lo = XXH_readLE64(kSecretPtr + 16*i)     + seed64;
             xxh_u64 hi = XXH_readLE64(kSecretPtr + 16*i + 8) - seed64;
+#if defined(__clang__) && defined(__aarch64__)
+            /*
+             * Prevents Clang from vectorizing this loop. The secret is read back
+             * right after, by vector loads which are only aligned on 8 bytes:
+             * half of them would overlap two 16-byte stores, which prevents
+             * store-to-load forwarding. For the same reason, a version of
+             * this function using NEON intrinsics is not beneficial.
+             *
+             * XXH3_64bits_withSeed, len == 256, Qualcomm Oryon, Clang 23:
+             *   without guards: 13.1 GB/s
+             *   with guards:    22.0 GB/s
+             */
+            XXH_COMPILER_GUARD(lo);
+            XXH_COMPILER_GUARD(hi);
+#endif
             XXH_writeLE64((xxh_u8*)customSecret + 16*i,     lo);
             XXH_writeLE64((xxh_u8*)customSecret + 16*i + 8, hi);
     }   }

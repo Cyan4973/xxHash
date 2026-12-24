@@ -107,7 +107,11 @@
  */
 static xxh_u32 XXH32_round(xxh_u32 acc, xxh_u32 input)
 {
-    acc += input * XXH_PRIME32_2;
+    input *= XXH_PRIME32_2;
+#if XXH_SPLIT_MADD
+    XXH_COMPILER_GUARD(input);
+#endif
+    acc += input;
     acc  = XXH_rotl32(acc, 13);
     acc *= XXH_PRIME32_1;
 #if XXH32_PREVENT_AUTOVEC

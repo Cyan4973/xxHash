@@ -144,6 +144,27 @@
 #  define XXH_COMPILER_GUARD(var) ((void)0)
 #endif
 
+/*!
+ * @internal
+ * @def XXH_SPLIT_MADD
+ * @brief Keeps the multiplication and the addition of XXH32_round() and XXH64_round() separate.
+ *
+ * On AArch64, compilers fuse `acc += input * PRIME` into a single `madd`.
+ * This makes acc, which is the dependency chain limiting the speed of the loop,
+ * wait for the latency of a multiplication (3 cycles on Qualcomm Oryon),
+ * instead of the latency of an addition (1 cycle).
+ *
+ * Enabled by default for clang on AArch64. Measured on Qualcomm Oryon only:
+ * set it to 0 to let the compiler fuse these operations.
+ */
+#ifndef XXH_SPLIT_MADD
+#  if defined(__clang__) && (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64))
+#    define XXH_SPLIT_MADD 1
+#  else
+#    define XXH_SPLIT_MADD 0
+#  endif
+#endif
+
 /* ****************************************
 *  Compiler-specific Functions and Macros
 ******************************************/

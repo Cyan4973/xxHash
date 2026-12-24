@@ -204,7 +204,11 @@ XXH_readLE64_align(const void* ptr, XXH_alignment align)
 /*! @copydoc XXH32_round */
 static xxh_u64 XXH64_round(xxh_u64 acc, xxh_u64 input)
 {
-    acc += input * XXH_PRIME64_2;
+    input *= XXH_PRIME64_2;
+#if XXH_SPLIT_MADD
+    XXH_COMPILER_GUARD(input);
+#endif
+    acc += input;
     acc  = XXH_rotl64(acc, 31);
     acc *= XXH_PRIME64_1;
 #if (defined(__SSE2__)) && !defined(XXH_ENABLE_AUTOVECTORIZE)

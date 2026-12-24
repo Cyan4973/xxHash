@@ -116,6 +116,29 @@ XXH_vmlal_high_u32(uint64x2_t acc, uint32x4_t lhs, uint32x4_t rhs)
 #endif
 
 /*!
+ * @internal
+ * @def XXH3_NEON_DEFERRED_SWAP
+ * @brief Selects the XXH3_accumulate_neon() which swaps input lanes once per call,
+ * instead of once per stripe.
+ *
+ * Each stripe adds its input, with 64-bit lanes swapped, to the accumulators.
+ * Since additions can be reordered, input lanes can be summed unswapped,
+ * and the total swapped at the end: the result is identical, with one less
+ * instruction per vector. Accumulators also remain in registers for the whole loop.
+ *
+ * Enabled by default for clang on AArch64. Measured on Qualcomm Oryon only:
+ * set it to 0 to employ the generic loop, which follows @ref XXH3_NEON_LANES.
+ */
+#ifndef XXH3_NEON_DEFERRED_SWAP
+# if defined(__clang__) && (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)) \
+  && XXH_SIZE_OPT <= 0
+#  define XXH3_NEON_DEFERRED_SWAP 1
+# else
+#  define XXH3_NEON_DEFERRED_SWAP 0
+# endif
+#endif
+
+/*!
  * @ingroup tuning
  * @brief Controls the NEON to scalar ratio for XXH3
  *
@@ -155,7 +178,8 @@ XXH_vmlal_high_u32(uint64x2_t acc, uint32x4_t lhs, uint32x4_t rhs)
  */
 # ifndef XXH3_NEON_LANES
 #  if (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64) || defined(_M_ARM64EC)) \
-   && !defined(__APPLE__) && XXH_SIZE_OPT <= 0
+   && !defined(__APPLE__) && XXH_SIZE_OPT <= 0 \
+   && !XXH3_NEON_DEFERRED_SWAP /* accumulators remain in vector registers */
 #   define XXH3_NEON_LANES 6
 #  else
 #   define XXH3_NEON_LANES XXH_ACC_NB
@@ -321,7 +345,72 @@ XXH3_accumulate_512_neon( void* XXH_RESTRICT acc,
         }
     }
 }
+
+#if XXH3_NEON_DEFERRED_SWAP
+
+/*!
+ * @internal
+ * @brief Processes 32 bytes of input, i.e. half a stripe.
+ *
+ * @param prod Sums of products (2 vectors)
+ * @param data Sums of input lanes, not swapped (2 vectors)
+ */
+XXH_FORCE_INLINE void
+XXH3_accumulateHalfStripe_neon(uint64x2_t* XXH_RESTRICT prod,
+                               uint64x2_t* XXH_RESTRICT data,
+                               const xxh_u8* XXH_RESTRICT input,
+                               const xxh_u8* XXH_RESTRICT secret)
+{
+    uint64x2_t const data_vec_1 = XXH_vld1q_u64(input);
+    uint64x2_t const data_vec_2 = XXH_vld1q_u64(input + 16);
+    /* data_key = data_vec ^ key_vec; */
+    uint64x2_t const data_key_1 = veorq_u64(data_vec_1, XXH_vld1q_u64(secret));
+    uint64x2_t const data_key_2 = veorq_u64(data_vec_2, XXH_vld1q_u64(secret + 16));
+    /* val[0] = low 32 bits of each lane, val[1] = high 32 bits: see XXH3_accumulate_512_neon() */
+    uint32x4x2_t const unzipped = vuzpq_u32(
+        vreinterpretq_u32_u64(data_key_1),
+        vreinterpretq_u32_u64(data_key_2)
+    );
+    prod[0] = XXH_vmlal_low_u32(prod[0], unzipped.val[0], unzipped.val[1]);
+    prod[1] = XXH_vmlal_high_u32(prod[1], unzipped.val[0], unzipped.val[1]);
+    data[0] = vaddq_u64(data[0], data_vec_1);
+    data[1] = vaddq_u64(data[1], data_vec_2);
+}
+
+XXH_FORCE_INLINE void
+XXH3_accumulate_neon(xxh_u64* XXH_RESTRICT acc,
+                     const xxh_u8* XXH_RESTRICT input,
+                     const xxh_u8* XXH_RESTRICT secret,
+                     size_t nbStripes)
+{
+    xxh_aliasing_uint64x2_t* const xacc = (xxh_aliasing_uint64x2_t*)(void*)acc;
+    uint64x2_t prod[XXH_ACC_NB / 2];
+    uint64x2_t data[XXH_ACC_NB / 2];
+    size_t i, n;
+
+    XXH_ASSERT((((size_t)acc) & 15) == 0);
+    for (i = 0; i < XXH_ACC_NB / 2; i++) {
+        prod[i] = xacc[i];
+        data[i] = vdupq_n_u64(0);
+    }
+    for (n = 0; n < nbStripes; n++) {
+        const xxh_u8* const in = input + n*XXH_STRIPE_LEN;
+        const xxh_u8* const key = secret + n*XXH_SECRET_CONSUME_RATE;
+        XXH_PREFETCH(in + XXH_PREFETCH_DIST);
+        XXH3_accumulateHalfStripe_neon(prod,     data,     in,      key);
+        XXH3_accumulateHalfStripe_neon(prod + 2, data + 2, in + 32, key + 32);
+    }
+    for (i = 0; i < XXH_ACC_NB / 2; i++) {
+        /* xacc[i] = prod + swap(data) */
+        xacc[i] = vaddq_u64(prod[i], vextq_u64(data[i], data[i], 1));
+    }
+}
+
+#else
+
 XXH_FORCE_INLINE XXH3_ACCUMULATE_TEMPLATE(neon)
+
+#endif  /* XXH3_NEON_DEFERRED_SWAP */
 
 XXH_FORCE_INLINE void
 XXH3_scrambleAcc_neon(void* XXH_RESTRICT acc, const void* XXH_RESTRICT secret)

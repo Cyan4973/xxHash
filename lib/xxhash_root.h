@@ -141,8 +141,8 @@ extern "C" {
  * @{
  */
 
-#include "xxh_stream_impl.h" /* streaming memory functions common to all families */
 #include "xxh_compiler.h"   /* compiler specifics common to all families */
+#include "xxh_stream_impl.h" /* streaming memory functions common to all families */
 #include "xxh_memory.h"     /* basic types and memory primitives common to all families */
 
 /* *************************************

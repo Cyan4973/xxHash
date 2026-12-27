@@ -105,7 +105,7 @@
  * @param input The stripe of input to mix.
  * @return The mixed accumulator lane.
  */
-static xxh_u32 XXH32_round(xxh_u32 acc, xxh_u32 input)
+XXH_INTERNAL xxh_u32 XXH32_round(xxh_u32 acc, xxh_u32 input)
 {
     acc += input * XXH_PRIME32_2;
     acc  = XXH_rotl32(acc, 13);
@@ -168,7 +168,7 @@ static xxh_u32 XXH32_round(xxh_u32 acc, xxh_u32 input)
  * @param hash The hash to avalanche.
  * @return The avalanched hash.
  */
-static xxh_u32 XXH32_avalanche(xxh_u32 hash)
+XXH_INTERNAL xxh_u32 XXH32_avalanche(xxh_u32 hash)
 {
     hash ^= hash >> 15;
     hash *= XXH_PRIME32_2;
@@ -270,7 +270,7 @@ XXH32_mergeAccs(const xxh_u32 *acc)
  * @return The finalized hash.
  * @see XXH64_finalize().
  */
-static XXH_PUREF xxh_u32
+XXH_INTERNAL XXH_PUREF xxh_u32
 XXH32_finalize(xxh_u32 hash, const xxh_u8* ptr, size_t len, XXH_alignment align)
 {
 #define XXH_PROCESS1 do {                             \
@@ -429,7 +429,7 @@ XXH_FORCE_INLINE xxh_u32 XXH_readBE32(const void* memPtr)
          | ((xxh_u32)bytePtr[0] << 24);
 }
 #else
-static xxh_u32 XXH_readBE32(const void* ptr)
+XXH_INTERNAL xxh_u32 XXH_readBE32(const void* ptr)
 {
     return XXH_CPU_LITTLE_ENDIAN ? XXH_swap32(XXH_read32(ptr)) : XXH_read32(ptr);
 }

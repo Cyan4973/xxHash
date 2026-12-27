@@ -44,13 +44,41 @@
 #  pragma warning(disable : 4127) /* disable: C4127: conditional expression is constant */
 #endif
 
+/*!
+ * @internal
+ * @def XXH_INTERNAL
+ * @brief Declares internal functions.
+ *
+ * Expands to `static`, except when @ref XXH_INLINE_ALL makes public functions
+ * `inline` in C++17 and later: the functions they call must then be `inline` too.
+ * Use it instead of `static` for every function defined in `lib/`.
+ */
+/*!
+ * @internal
+ * @def XXH_INTERNAL_CONST
+ * @brief Declares internal constants, see @ref XXH_INTERNAL.
+ */
+#ifdef XXH_CXX_INLINE
+#  define XXH_INTERNAL XXH_CXX_INLINE
+#  define XXH_INTERNAL_CONST XXH_CXX_INLINE const
+#else
+#  define XXH_INTERNAL static
+#  define XXH_INTERNAL_CONST static const
+#endif
+
 #if XXH_NO_INLINE_HINTS  /* disable inlining hints */
 #  if defined(__GNUC__) || defined(__clang__)
-#    define XXH_FORCE_INLINE static __attribute__((__unused__))
+#    define XXH_FORCE_INLINE XXH_INTERNAL __attribute__((__unused__))
 #  else
-#    define XXH_FORCE_INLINE static
+#    define XXH_FORCE_INLINE XXH_INTERNAL
 #  endif
 /* enable inlining hints */
+#elif defined(XXH_CXX_INLINE) && (defined(__GNUC__) || defined(__clang__))
+#  define XXH_FORCE_INLINE XXH_INTERNAL __attribute__((__always_inline__, __unused__))
+#elif defined(XXH_CXX_INLINE) && defined(_MSC_VER)
+#  define XXH_FORCE_INLINE __forceinline   /* implies inline */
+#elif defined(XXH_CXX_INLINE)
+#  define XXH_FORCE_INLINE XXH_INTERNAL
 #elif defined(__GNUC__) || defined(__clang__)
 #  define XXH_FORCE_INLINE static __inline__ __attribute__((__always_inline__, __unused__))
 #elif defined(_MSC_VER)  /* Visual Studio */

@@ -43,7 +43,7 @@
  *
  * The dispatch functions always live in a separately compiled unit
  * (`xxh_x86dispatch.c`), so they must keep external linkage.
- * They can't employ @ref XXH_PUBLIC_API, which becomes `static`
+ * They can't employ @ref XXH_PUBLIC_API, which becomes `static` or `inline`
  * when the including unit requests @ref XXH_INLINE_ALL.
  */
 #ifndef XXH_DISPATCH_API

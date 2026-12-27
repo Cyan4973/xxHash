@@ -99,8 +99,10 @@ static size_t XSUM_DEFAULT_SAMPLE_SIZE = 100 KB;
 /* ********************************************************
 *  Filename (un)escaping
 **********************************************************/
+static int g_literalPaths = 0;
+
 static int XSUM_filenameNeedsEscape(const char* filename) {
-    return strchr(filename, '\\')
+    return (!g_literalPaths && strchr(filename, '\\'))
         || strchr(filename, '\n')
         || strchr(filename, '\r');
 }
@@ -1470,6 +1472,7 @@ static int XSUM_usage_advanced(const char* exename)
     XSUM_log( "\nAdvanced: \n");
     XSUM_log( "  -V, --version        Display version information \n");
     XSUM_log( "      --tag            Produce BSD-style checksum lines \n");
+    XSUM_log( "      --literal-paths  Print backslashes literally unless the filename contains CR or LF \n");
     XSUM_log( "      --little-endian  Checksum values use little endian convention (default: big endian) \n");
     XSUM_log( "      --binary         Read in binary mode \n");
     XSUM_log( "  -s#, --seed #        Set seed (default: 0) \n");
@@ -1604,6 +1607,7 @@ XSUM_API int XSUM_main(int argc, const char* argv[])
     Display_convention convention = display_gnu;
     int nbIterations = NBLOOPS_DEFAULT;
 
+    g_literalPaths = 0;
     /* special case: xxhNNsum default to NN bits checksum */
     if (strstr(exename,  "xxh32sum") != NULL) { algo = g_defaultAlgo = algo_xxh32;  algoBitmask = algo_bitmask_xxh32;  }
     if (strstr(exename,  "xxh64sum") != NULL) { algo = g_defaultAlgo = algo_xxh64;  algoBitmask = algo_bitmask_xxh64;  }
@@ -1644,6 +1648,7 @@ XSUM_API int XSUM_main(int argc, const char* argv[])
         if (!strcmp(argument, "--help")) { return XSUM_usage_advanced(exename); }
         if (!strcmp(argument, "--version")) { XSUM_log(FULL_WELCOME_MESSAGE(exename)); XSUM_sanityCheck(); return 0; }
         if (!strcmp(argument, "--tag")) { convention = display_bsd; continue; }
+        if (!strcmp(argument, "--literal-paths")) { g_literalPaths = 1; continue; }
         if (!strcmp(argument, "--seed") ){
             const char* seed_str;
             i++;

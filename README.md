@@ -191,6 +191,11 @@ The following macros can be set at compilation time to modify `libxxhash`'s beha
                     See [this article](https://fastcompression.blogspot.com/2018/03/xxhash-for-small-keys-impressive-power.html) for details.
 - `XXH_PRIVATE_API`: same outcome as `XXH_INLINE_ALL`. Still available for legacy support.
                      The name underlines that `XXH_*` symbol names will not be exported.
+- `XXH_INLINE_STATIC`: In C++17 and later, `XXH_INLINE_ALL` makes functions `inline` rather than `static inline`,
+                       so all units share the same functions instead of each having a private copy.
+                       These units must then use the same xxHash version, build macros and target instruction set.
+                       Define `XXH_INLINE_STATIC` to keep functions `static` in units which differ, such as one compiled with `-mavx2`.
+                       No effect in C.
 - `XXH_STATIC_LINKING_ONLY`: gives access to internal state declaration, required for static allocation.
                              Incompatible with dynamic linking, due to risks of ABI changes.
 - `XXH_NAMESPACE`: Prefixes all symbols with the value of `XXH_NAMESPACE`.

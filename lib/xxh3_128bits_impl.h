@@ -323,7 +323,7 @@ XXH3_len_129to240_128b(const xxh_u8* XXH_RESTRICT input, size_t len,
     }
 }
 
-static XXH_PUREF XXH128_hash_t
+XXH_INTERNAL XXH_PUREF XXH128_hash_t
 XXH3_finalizeLong_128b(const xxh_u64* XXH_RESTRICT acc, const xxh_u8* XXH_RESTRICT secret, size_t secretSize, xxh_u64 len)
 {
     XXH128_hash_t h128;

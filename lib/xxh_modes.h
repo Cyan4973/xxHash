@@ -94,6 +94,21 @@
 #  define XXH_PRIVATE_API
 #  undef XXH_PRIVATE_API
 /*!
+ * @brief Keep inlined functions `static` in C++ too.
+ *
+ * With @ref XXH_INLINE_ALL, C++17 and later units get `inline` functions,
+ * instead of `static inline` ones: all units share the same functions,
+ * instead of each having a private copy. This macro has no effect in C.
+ *
+ * The linker may then keep a single copy for the whole program:
+ * all these units must use the same version of xxHash,
+ * the same build macros, and target the same instruction set.
+ * Define this macro in units which can't respect this condition,
+ * for example a unit compiled with `-mavx2` within a generic program.
+ */
+#  define XXH_INLINE_STATIC
+#  undef XXH_INLINE_STATIC
+/*!
  * @brief Emulate a namespace by transparently prefixing all symbols.
  *
  * If you want to include _and expose_ xxHash functions from within your own
@@ -123,7 +138,17 @@
 #  define XXH_STATIC_LINKING_ONLY
    /* make all functions private */
 #  undef XXH_PUBLIC_API
-#  if defined(__GNUC__)
+#  if defined(__cpp_inline_variables) && !defined(XXH_INLINE_STATIC)
+     /* Shared between units, but not exported from shared libraries.
+      * Requires C++17's inline variables: inline functions are much older, but they
+      * must all refer to the same constants, notably XXH3_kSecret. */
+#    if defined(__GNUC__) && (defined(__ELF__) || defined(__MACH__))
+#      define XXH_CXX_INLINE inline __attribute__((__visibility__("hidden")))
+#    else
+#      define XXH_CXX_INLINE inline
+#    endif
+#    define XXH_PUBLIC_API XXH_CXX_INLINE
+#  elif defined(__GNUC__)
 #    define XXH_PUBLIC_API static __inline __attribute__((__unused__))
 #  elif defined (__cplusplus) || (defined (__STDC_VERSION__) && (__STDC_VERSION__ >= 199901L) /* C99 */)
 #    define XXH_PUBLIC_API static inline

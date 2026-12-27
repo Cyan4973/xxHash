@@ -199,6 +199,7 @@ extern "C" {
 
 #ifndef XXH_DOXYGEN
 #define XXH_INLINE_ALL
+#define XXH_INLINE_STATIC   /* specific XXH_VECTOR: must not be merged with other units */
 #define XXH_X86DISPATCH
 #include "xxhash.h"
 #endif

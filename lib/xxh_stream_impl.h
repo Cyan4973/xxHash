@@ -52,8 +52,8 @@
  * without access to dynamic allocation.
  */
 
-static XXH_CONSTF void* XXH_malloc(size_t s) { (void)s; return NULL; }
-static void XXH_free(void* p) { (void)p; }
+XXH_INTERNAL XXH_CONSTF void* XXH_malloc(size_t s) { (void)s; return NULL; }
+XXH_INTERNAL void XXH_free(void* p) { (void)p; }
 
 #else
 
@@ -67,13 +67,13 @@ static void XXH_free(void* p) { (void)p; }
  * @internal
  * @brief Modify this function to use a different routine than malloc().
  */
-static XXH_MALLOCF void* XXH_malloc(size_t s) { return malloc(s); }
+XXH_INTERNAL XXH_MALLOCF void* XXH_malloc(size_t s) { return malloc(s); }
 
 /*!
  * @internal
  * @brief Modify this function to use a different routine than free().
  */
-static void XXH_free(void* p) { free(p); }
+XXH_INTERNAL void XXH_free(void* p) { free(p); }
 
 #endif  /* XXH_NO_STDLIB */
 

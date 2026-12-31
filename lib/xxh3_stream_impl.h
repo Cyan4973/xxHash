@@ -339,11 +339,23 @@ XXH3_update(XXH3_state_t* XXH_RESTRICT const state,
         XXH_ASSERT(input < bEnd);
         if (bEnd - input > XXH3_INTERNALBUFFER_SIZE) {
             size_t nbStripes = (size_t)(bEnd - 1 - input) / XXH_STRIPE_LEN;
+#if defined(_MSC_VER) && !defined(__clang__) && defined(XXH3_STREAM_USE_STACK) && XXH3_STREAM_USE_STACK >= 1
+            /* A fresh local array stops MSVC 19.51 (no /arch) from spilling an accumulator in the bulk loop. */
+            XXH_ALIGN(XXH_ACC_ALIGN) xxh_u64 accBulk[8];
+            XXH_memcpy(accBulk, acc, sizeof(accBulk));
+            input = XXH3_consumeStripes(accBulk,
+                                       &state->nbStripesSoFar, state->nbStripesPerBlock,
+                                       input, nbStripes,
+                                       secret, state->secretLimit,
+                                       f_acc, f_scramble);
+            XXH_memcpy(acc, accBulk, sizeof(acc));
+#else
             input = XXH3_consumeStripes(acc,
                                        &state->nbStripesSoFar, state->nbStripesPerBlock,
                                        input, nbStripes,
                                        secret, state->secretLimit,
                                        f_acc, f_scramble);
+#endif
             XXH_memcpy(state->buffer + sizeof(state->buffer) - XXH_STRIPE_LEN, input - XXH_STRIPE_LEN, XXH_STRIPE_LEN);
 
         }

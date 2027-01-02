@@ -134,6 +134,10 @@ test_cli_ignore_missing: xxhsum
 test_cli_tag_validation: xxhsum
 	$(SHELL) ./cli-tag-validation.sh
 
+.PHONY: test_cli_numeric_limits
+test_cli_numeric_limits: xxhsum
+	$(SHELL) ./cli-numeric-limits.sh
+
 # argument checks must survive optimizations and assertions (XXH_ASSERT)
 .PHONY: test_invalid_args
 test_invalid_args: invalid_args.c

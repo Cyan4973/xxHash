@@ -101,6 +101,9 @@ OPTIONS
 
 * `--ignore-missing`:
   Don't fail or report status for missing files.
+  Verification of a checksum *FILE* still fails
+  if none of its checksums matched,
+  for example when all the files it lists are missing.
 
 ### Benchmark options:
 

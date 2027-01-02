@@ -458,6 +458,10 @@ test-cli-ignore-missing: | xxhash.h
 test-cli-tag-validation: xxhsum
 	$(SHELL) tests/cli-tag-validation.sh
 
+.PHONY: test-cli-numeric-limits
+test-cli-numeric-limits: xxhsum
+	$(SHELL) tests/cli-numeric-limits.sh
+
 .PHONY: armtest
 armtest:
 	@echo ---- test ARM compilation ----
@@ -609,7 +613,7 @@ preview-man: man
 
 .PHONY: test
 test: DEBUGFLAGS += -DXXH_DEBUGLEVEL=1
-test: all namespaceTest check test-xxhsum-c test-cli-tag-validation test-invalid-args c90test test-tools noxxh3test noxxh32test nostdlibtest test-build-macros
+test: all namespaceTest check test-xxhsum-c test-cli-tag-validation test-cli-numeric-limits test-invalid-args c90test test-tools noxxh3test noxxh32test nostdlibtest test-build-macros
 
 # this test checks that including "xxhash.h" multiple times and with different directives still compiles properly
 .PHONY: test-multiInclude

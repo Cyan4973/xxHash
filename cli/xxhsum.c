@@ -1520,12 +1520,11 @@ static const char* XSUM_lastNameFromPath(const char* path)
  */
 static int XSUM_readU32FromCharChecked(const char** stringPtr, XSUM_U32* value)
 {
-    static const XSUM_U32 max = (((XSUM_U32)(-1)) / 10) - 1;
     XSUM_U32 result = 0;
     while ((**stringPtr >='0') && (**stringPtr <='9')) {
-        if (result > max) return 1; /* overflow error */
-        result *= 10;
-        result += (XSUM_U32)(**stringPtr - '0');
+        XSUM_U32 const digit = (XSUM_U32)(**stringPtr - '0');
+        if (result > (((XSUM_U32)(-1)) - digit) / 10) return 1; /* overflow error */
+        result = result * 10 + digit;
         (*stringPtr)++ ;
     }
     if ((**stringPtr=='K') || (**stringPtr=='M')) {
@@ -1563,7 +1562,6 @@ static XSUM_U32 XSUM_readU32FromChar(const char** stringPtr) {
 /* Similar to XSUM_readU32FromCharChecked but for XSUM_U64 */
 static XSUM_U64 XSUM_readU64FromChar( const char** number_str ){
 
-    static const XSUM_U64 max = (((XSUM_U64)(-1)) / 10) - 1;
     XSUM_U64 res = 0;
 
     if ( **number_str == '-' ) /* check negative value */
@@ -1573,9 +1571,10 @@ static XSUM_U64 XSUM_readU64FromChar( const char** number_str ){
         errorOut("Error: invalid numeric value");
 
     while ( **number_str >= '0' && **number_str <= '9' ){
-        if ( res > max ) errorOut("Error: numeric value too large"); /* overflow */
-        res *= 10;
-        res += (XSUM_U64)(**number_str - '0');
+        XSUM_U64 const digit = (XSUM_U64)(**number_str - '0');
+        if ( res > (((XSUM_U64)(-1)) - digit) / 10 )
+            errorOut("Error: numeric value too large"); /* overflow */
+        res = res * 10 + digit;
         (*number_str)++;
     }
 
@@ -1650,6 +1649,8 @@ XSUM_API int XSUM_main(int argc, const char* argv[])
             if (i >= argc) return XSUM_badusage(exename);
             seed_str = argv[i];
             seed = XSUM_readU64FromChar(&seed_str);
+            if (*seed_str != '\0')
+                errorOut("Error: invalid numeric value");
             continue;
         }
 
